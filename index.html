@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>超過勤務記録｜愛ほっとリハビリステーションうわじま</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="appbar">
+  <div class="appbar-inner">
+    <div class="appbar-title">
+      <h1>超過勤務記録</h1>
+      <p>愛ほっとリハビリステーションうわじま　2026年4月～11月</p>
+    </div>
+    <div class="appbar-actions no-print">
+      <button type="button" class="btn-ghost" id="btnBackup">バックアップ保存</button>
+      <button type="button" class="btn-ghost" id="btnRestore">読み込み</button>
+      <input type="file" id="fileRestore" accept=".json" hidden>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs no-print">
+  <button type="button" class="tab is-active" data-tab="input">入力</button>
+  <button type="button" class="tab" data-tab="list">一覧</button>
+  <button type="button" class="tab" data-tab="sum">集計</button>
+  <button type="button" class="tab" data-tab="staff">職員登録</button>
+</nav>
+
+<main>
+
+<!-- ===== 入力 ===== -->
+<section class="panel" id="tab-input">
+  <h2>超過勤務を入力する</h2>
+
+  <form id="entryForm" class="form">
+    <div class="row">
+      <label class="field">
+        <span>職員<i>必須</i></span>
+        <select id="fStaff" required></select>
+      </label>
+      <label class="field">
+        <span>日付<i>必須</i></span>
+        <input type="date" id="fDate" min="2026-04-01" max="2026-11-30" required>
+      </label>
+    </div>
+
+    <div class="row">
+      <label class="field">
+        <span>開始時刻<i>必須</i></span>
+        <input type="time" id="fStart" step="300" required>
+      </label>
+      <label class="field">
+        <span>終了時刻<i>必須</i></span>
+        <input type="time" id="fEnd" step="300" required>
+      </label>
+      <div class="field">
+        <span>超過時間</span>
+        <output class="calc" id="fCalc">—</output>
+      </div>
+    </div>
+
+    <div class="row">
+      <label class="field">
+        <span>業務内容<i>必須</i></span>
+        <select id="fTask" required></select>
+      </label>
+      <label class="field grow">
+        <span>内容の補足・備考</span>
+        <input type="text" id="fNote" placeholder="例：〇〇様の緊急訪問対応" maxlength="120">
+      </label>
+    </div>
+
+    <p class="form-msg" id="formMsg"></p>
+
+    <div class="form-actions">
+      <button type="submit" class="btn-primary" id="btnSave">この内容で登録</button>
+      <button type="button" class="btn-ghost" id="btnCancelEdit" hidden>編集をやめる</button>
+    </div>
+  </form>
+
+  <div class="recent">
+    <h3>最近の登録（新しい順に10件）</h3>
+    <div id="recentList" class="recent-list"></div>
+  </div>
+</section>
+
+<!-- ===== 一覧 ===== -->
+<section class="panel" id="tab-list" hidden>
+  <h2>記録の一覧</h2>
+
+  <div class="filters no-print">
+    <label class="field">
+      <span>月</span>
+      <select id="flMonth"></select>
+    </label>
+    <label class="field">
+      <span>職種</span>
+      <select id="flRole"></select>
+    </label>
+    <label class="field">
+      <span>職員</span>
+      <select id="flStaff"></select>
+    </label>
+    <label class="field grow">
+      <span>キーワード（業務内容・備考）</span>
+      <input type="search" id="flWord" placeholder="例：送迎">
+    </label>
+  </div>
+
+  <div class="toolbar no-print">
+    <button type="button" class="btn-ghost" id="btnCsv">Excel用CSVで書き出し</button>
+    <button type="button" class="btn-ghost" id="btnPrint">印刷・PDF保存</button>
+  </div>
+
+  <p class="result-line" id="listSummary"></p>
+
+  <div class="table-wrap">
+    <table class="data" id="listTable">
+      <thead>
+        <tr>
+          <th>日付</th><th>曜</th><th>氏名</th><th>職種</th>
+          <th>開始</th><th>終了</th><th class="num">時間</th>
+          <th>業務内容</th><th>備考</th><th class="no-print">操作</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== 集計 ===== -->
+<section class="panel" id="tab-sum" hidden>
+  <h2>集計</h2>
+  <p class="result-line" id="sumHead"></p>
+
+  <div class="toolbar no-print">
+    <button type="button" class="btn-ghost" id="btnPrintSum">印刷・PDF保存</button>
+    <button type="button" class="btn-ghost" id="btnCsvSum">集計をCSVで書き出し</button>
+  </div>
+
+  <h3>1. 月別の合計</h3>
+  <div class="table-wrap"><table class="data" id="sumMonth"></table></div>
+
+  <h3>2. 職種別の合計</h3>
+  <div class="table-wrap"><table class="data" id="sumRole"></table></div>
+
+  <h3>3. 職員別の合計（月ごと）</h3>
+  <div class="table-wrap"><table class="data" id="sumStaff"></table></div>
+
+  <h3>4. 業務内容別の合計</h3>
+  <div class="table-wrap"><table class="data" id="sumTask"></table></div>
+</section>
+
+<!-- ===== 職員登録 ===== -->
+<section class="panel" id="tab-staff" hidden>
+  <h2>職員の登録</h2>
+  <p class="note">ここで登録した職員が、入力画面の「職員」欄に出てきます。</p>
+
+  <form id="staffForm" class="form">
+    <div class="row">
+      <label class="field grow">
+        <span>氏名<i>必須</i></span>
+        <input type="text" id="sName" placeholder="例：山内 千由紀" required maxlength="40">
+      </label>
+      <label class="field">
+        <span>職種<i>必須</i></span>
+        <select id="sRole" required></select>
+      </label>
+      <div class="field">
+        <span>&nbsp;</span>
+        <button type="submit" class="btn-primary" id="btnStaffSave">追加する</button>
+      </div>
+    </div>
+    <p class="form-msg" id="staffMsg"></p>
+  </form>
+
+  <div class="table-wrap">
+    <table class="data" id="staffTable">
+      <thead><tr><th>氏名</th><th>職種</th><th class="num">件数</th><th class="num">合計時間</th><th>操作</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot no-print">
+  <p>入力内容はこの端末のブラウザ内に保存されます。別の端末やブラウザには引き継がれません。定期的に「バックアップ保存」でファイルに残してください。</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
