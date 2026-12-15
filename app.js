@@ -14,6 +14,7 @@ const TASKS = [
   '送迎',
   '申し送り・引き継ぎ',
   '会議・ミーティング',
+  '職員会',
   '研修・勉強会',
   '委員会活動',
   '行事・レクリエーション準備',
@@ -532,6 +533,9 @@ function init() {
   fillSelect($('#fTask'), TASKS, '選んでください');
   fillSelect($('#flRole'), ROLES, 'すべて');
   fillSelect($('#flMonth'), monthList().map(m => ({ value: m, label: monthLabel(m) })), 'すべて');
+
+  $('#fStart').step = 60;
+  $('#fEnd').step = 60;
 
   load();
   renderAll();
