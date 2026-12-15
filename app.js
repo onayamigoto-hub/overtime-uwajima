@@ -13,6 +13,7 @@ const TASKS = [
   '利用者対応',
   '送迎',
   '申し送り・引き継ぎ',
+  '翌日準備',
   '会議・ミーティング',
   '職員会',
   '研修・勉強会',
@@ -66,6 +67,7 @@ function diffMin(start, end) {
 }
 function fmtHM(min) {
   if (min === null || min === undefined) return '—';
+  min = Math.round(min);
   const h = Math.floor(min / 60), m = min % 60;
   return (h ? h + '時間' : '') + (m ? m + '分' : (h ? '' : '0分'));
 }
@@ -93,6 +95,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
 const staffById = id => db.staff.find(s => s.id === id);
 function staffName(id) { const s = staffById(id); return s ? s.name : '(削除済み)'; }
 function staffRole(id) { const s = staffById(id); return s ? s.role : ''; }
+function taskList(e) { return e.task2 ? [e.task, e.task2] : [e.task]; }
+function taskText(e) { return taskList(e).join('　＋　'); }
 function dow(date) { const d = new Date(date + 'T00:00:00'); return isNaN(d) ? '' : WEEK[d.getDay()]; }
 function fillSelect(el, items, placeholder) {
   el.innerHTML = (placeholder ? `<option value="">${esc(placeholder)}</option>` : '') +
@@ -208,9 +212,13 @@ function msg(sel, text, ok) {
 function updateCalc() {
   const d = diffMin($('#fStart').value, $('#fEnd').value);
   $('#fCalc').textContent = d === null ? '—' : `${fmtHM(d)}（${fmtDec(d)}h）`;
+  const two = !!$('#fTask2').value;
+  $('#fSplit').textContent = !two ? '—'
+    : (d === null ? '2つに折半します' : `各 ${fmtHM(d / 2)}（${fmtDec(d / 2)}h）ずつ`);
 }
 $('#fStart').addEventListener('input', updateCalc);
 $('#fEnd').addEventListener('input', updateCalc);
+$('#fTask2').addEventListener('change', updateCalc);
 
 $('#entryForm').addEventListener('submit', ev => {
   ev.preventDefault();
@@ -219,6 +227,7 @@ $('#entryForm').addEventListener('submit', ev => {
   const start = $('#fStart').value;
   const end = $('#fEnd').value;
   const task = $('#fTask').value;
+  const task2 = $('#fTask2').value;
   const note = $('#fNote').value.trim();
 
   if (!staffId) { msg('#formMsg', '職員を選んでください。', false); return; }
@@ -230,17 +239,20 @@ $('#entryForm').addEventListener('submit', ev => {
   if (min === null) { msg('#formMsg', '開始時刻と終了時刻を入れてください。', false); return; }
   if (min > 12 * 60) { if (!confirm(`超過時間が ${fmtHM(min)} になります。このまま登録しますか？`)) return; }
   if (!task) { msg('#formMsg', '業務内容を選んでください。', false); return; }
+  if (task2 && task2 === task) {
+    msg('#formMsg', '2つめの業務内容は、1つめと違うものを選んでください。', false); return;
+  }
 
   if (editingId) {
     const e = db.entries.find(x => x.id === editingId);
-    Object.assign(e, { staffId, date, start, end, min, task, note });
+    Object.assign(e, { staffId, date, start, end, min, task, task2, note });
     save();
     endEdit();
     msg('#formMsg', '修正しました。', true);
   } else {
     const dup = db.entries.find(e => e.staffId === staffId && e.date === date && e.start === start && e.end === end);
     if (dup && !confirm('同じ職員・同じ日・同じ時刻の記録がすでにあります。重ねて登録しますか？')) return;
-    db.entries.push({ id: uid(), staffId, date, start, end, min, task, note, at: Date.now() });
+    db.entries.push({ id: uid(), staffId, date, start, end, min, task, task2, note, at: Date.now() });
     save();
     $('#fStart').value = ''; $('#fEnd').value = ''; $('#fNote').value = '';
     updateCalc();
@@ -258,6 +270,7 @@ function startEdit(id) {
   $('#fStart').value = e.start;
   $('#fEnd').value = e.end;
   $('#fTask').value = e.task;
+  $('#fTask2').value = e.task2 || '';
   $('#fNote').value = e.note || '';
   updateCalc();
   $('#btnSave').textContent = 'この内容に修正する';
@@ -282,7 +295,7 @@ function renderRecent() {
       <span class="rec-date">${esc(e.date)}（${dow(e.date)}）</span>
       <span>${esc(staffName(e.staffId))}</span>
       <span>${esc(e.start)}–${esc(e.end)}</span>
-      <span>${esc(e.task)}${e.note ? '／' + esc(e.note) : ''}</span>
+      <span>${esc(taskText(e))}${e.note ? '／' + esc(e.note) : ''}</span>
       <span class="rec-h">${fmtHM(e.min)}</span>
       <span class="rec-actions">
         <button type="button" class="btn-mini" data-edit="${e.id}">直す</button>
@@ -301,7 +314,7 @@ function filtered() {
     if (m && e.date.slice(0, 7) !== m) return false;
     if (r && staffRole(e.staffId) !== r) return false;
     if (s && e.staffId !== s) return false;
-    if (w && !((e.task + ' ' + (e.note || '')).includes(w))) return false;
+    if (w && !((e.task + ' ' + (e.task2 || '') + ' ' + (e.note || '')).includes(w))) return false;
     return true;
   }).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
 }
@@ -323,7 +336,7 @@ function renderList() {
       <td>${esc(e.start)}</td>
       <td>${esc(e.end)}</td>
       <td class="num">${fmtDec(e.min)}</td>
-      <td class="wrap">${esc(e.task)}</td>
+      <td class="wrap">${esc(taskText(e))}</td>
       <td class="wrap">${esc(e.note || '')}</td>
       <td class="no-print">
         <button type="button" class="btn-mini" data-edit="${e.id}">直す</button>
@@ -360,6 +373,19 @@ function sumBy(rows, keyFn) {
     const v = map.get(k) || { count: 0, min: 0 };
     v.count++; v.min += e.min;
     map.set(k, v);
+  });
+  return map;
+}
+function taskTotals(rows) {
+  const map = new Map();
+  rows.forEach(e => {
+    const list = taskList(e);
+    const share = e.min / list.length;
+    list.forEach(k => {
+      const v = map.get(k) || { count: 0, min: 0 };
+      v.count++; v.min += share;
+      map.set(k, v);
+    });
   });
   return map;
 }
@@ -419,15 +445,16 @@ function renderSum() {
     : tableHTML(`<th>氏名</th>`, `<tr><td class="empty">職員が登録されていません。</td></tr>`, '');
 
   /* 4. 業務内容別 */
-  const tt = sumBy(rows, e => e.task);
+  const tt = taskTotals(rows);
   const taskKeys = TASKS.filter(t => tt.has(t)).concat(Array.from(tt.keys()).filter(k => !TASKS.includes(k)));
+  const taskCount = Array.from(tt.values()).reduce((t, v) => t + v.count, 0);
   $('#sumTask').innerHTML = tableHTML(
-    `<th>業務内容</th><th class="num">件数</th><th class="num">合計時間</th><th class="num">時間(小数)</th><th class="num">割合</th>`,
+    `<th>業務内容</th><th class="num">のべ件数</th><th class="num">合計時間</th><th class="num">時間(小数)</th><th class="num">割合</th>`,
     (taskKeys.length ? taskKeys : []).map(k => {
       const v = tt.get(k);
       return `<tr><td>${esc(k)}</td><td class="num">${v.count}</td><td class="num">${fmtHM(v.min)}</td><td class="num">${fmtDec(v.min)}</td><td class="num">${total ? (v.min / total * 100).toFixed(1) + '%' : '—'}</td></tr>`;
     }).join('') || `<tr><td colspan="5" class="empty">まだ記録がありません。</td></tr>`,
-    taskKeys.length ? `<td>合計</td><td class="num">${rows.length}</td><td class="num">${fmtHM(total)}</td><td class="num">${fmtDec(total)}</td><td class="num">100.0%</td>` : ''
+    taskKeys.length ? `<td>合計</td><td class="num">${taskCount}</td><td class="num">${fmtHM(total)}</td><td class="num">${fmtDec(total)}</td><td class="num">100.0%</td>` : ''
   );
 }
 
@@ -451,13 +478,21 @@ const stamp = () => {
 $('#btnCsv').addEventListener('click', () => {
   const rows = filtered();
   if (!rows.length) { alert('書き出す記録がありません。'); return; }
-  const lines = [['日付', '曜日', '氏名', '職種', '開始時刻', '終了時刻', '超過時間(時間)', '超過時間(分)', '業務内容', '備考'].map(q).join(',')];
-  rows.forEach(e => lines.push([
-    e.date, dow(e.date), staffName(e.staffId), staffRole(e.staffId),
-    e.start, e.end, fmtDec(e.min), e.min, e.task, e.note || ''
-  ].map(q).join(',')));
+  const lines = [['日付', '曜日', '氏名', '職種', '開始時刻', '終了時刻', '超過時間(時間)', '超過時間(分)',
+    '業務内容1', '業務内容1の時間', '業務内容2', '業務内容2の時間', '備考'].map(q).join(',')];
+  rows.forEach(e => {
+    const list = taskList(e);
+    const share = e.min / list.length;
+    lines.push([
+      e.date, dow(e.date), staffName(e.staffId), staffRole(e.staffId),
+      e.start, e.end, fmtDec(e.min), e.min,
+      e.task, fmtDec(share),
+      e.task2 || '', e.task2 ? fmtDec(share) : '',
+      e.note || ''
+    ].map(q).join(','));
+  });
   const total = rows.reduce((t, e) => t + e.min, 0);
-  lines.push(['合計', '', '', '', '', '', fmtDec(total), total, `${rows.length}件`, ''].map(q).join(','));
+  lines.push(['合計', '', '', '', '', '', fmtDec(total), total, `${rows.length}件`, '', '', '', ''].map(q).join(','));
   downloadText(`超過勤務_うわじま_${stamp()}.csv`, lines.join('\r\n'));
 });
 
@@ -482,8 +517,8 @@ $('#btnCsvSum').addEventListener('click', () => {
   });
   lines.push('');
   lines.push(['【業務内容別】'].map(q).join(','));
-  lines.push(['業務内容', '件数', '時間'].map(q).join(','));
-  sumBy(rows, e => e.task).forEach((v, k) => lines.push([k, v.count, fmtDec(v.min)].map(q).join(',')));
+  lines.push(['業務内容', 'のべ件数', '時間'].map(q).join(','));
+  taskTotals(rows).forEach((v, k) => lines.push([k, v.count, fmtDec(v.min)].map(q).join(',')));
   downloadText(`超過勤務_集計_うわじま_${stamp()}.csv`, lines.join('\r\n'));
 });
 
@@ -531,6 +566,7 @@ function renderAll() {
 function init() {
   fillSelect($('#sRole'), ROLES, '選んでください');
   fillSelect($('#fTask'), TASKS, '選んでください');
+  fillSelect($('#fTask2'), TASKS, 'なし（1つだけ）');
   fillSelect($('#flRole'), ROLES, 'すべて');
   fillSelect($('#flMonth'), monthList().map(m => ({ value: m, label: monthLabel(m) })), 'すべて');
 

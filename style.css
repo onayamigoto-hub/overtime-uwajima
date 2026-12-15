@@ -54,6 +54,7 @@ main{max-width:1180px; margin:0 auto; padding:22px 18px 60px;}
 .field > span{font-size:.82rem; font-weight:600; color:var(--muted);}
 .field i{font-style:normal; background:var(--accent); color:#fff; font-size:.66rem;
   padding:1px 5px; border-radius:3px; margin-left:6px; vertical-align:2px;}
+.field i.opt{background:#9aa3ad;}
 input[type=text],input[type=search],input[type=date],input[type=time],select{
   font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:6px;
   background:#fff; color:var(--text); min-height:42px; max-width:100%;}
