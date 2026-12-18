@@ -146,6 +146,7 @@ table.data td.wrap{white-space:normal; min-width:160px;}
   text-align: center;
   vertical-align: middle;
 }
+.tab-badge[hidden] { display: none; }
 
 /* 保存前の警告ダイアログ */
 .modal-back {
