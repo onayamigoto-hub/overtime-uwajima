@@ -128,3 +128,142 @@ table.data td.wrap{white-space:normal; min-width:160px;}
   table.data tr.total td{background:#eee !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
   @page{size:A4 landscape; margin:12mm;}
 }
+
+/* ============================================================
+   入力チェック・警告
+   ============================================================ */
+.tab-badge {
+  display: inline-block;
+  min-width: 1.5em;
+  margin-left: .4em;
+  padding: 0 .35em;
+  border-radius: 999px;
+  background: #c62828;
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* 保存前の警告ダイアログ */
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, .45);
+}
+.modal-back[hidden] { display: none; }
+.modal {
+  width: min(560px, 100%);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 20px 22px 18px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .3);
+}
+.modal h3 {
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #c62828;
+  color: #c62828;
+  font-size: 1.1rem;
+}
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.btn-danger {
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: #c62828;
+  color: #fff;
+  font-size: .95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-danger:hover { background: #a81e1e; }
+
+.issue-list { display: grid; gap: 10px; }
+.issue {
+  padding: 10px 12px;
+  border-left: 5px solid #999;
+  border-radius: 4px;
+  background: #f7f7f7;
+  font-size: .92rem;
+  line-height: 1.6;
+}
+.issue b { display: block; margin-bottom: 2px; }
+.issue.severe { border-left-color: #c62828; background: #fdecea; }
+.issue.warn   { border-left-color: #ef8c00; background: #fff6e5; }
+.issue.info   { border-left-color: #1565c0; background: #eaf2fb; }
+.issue .hint { display: block; margin-top: 4px; color: #555; font-size: .85rem; }
+
+/* チェックタブ */
+.audit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 4px 0 18px;
+}
+.audit-card {
+  flex: 1 1 150px;
+  padding: 12px 14px;
+  border: 1px solid #ddd;
+  border-top: 4px solid #999;
+  border-radius: 6px;
+  background: #fff;
+}
+.audit-card.severe { border-top-color: #c62828; }
+.audit-card.warn   { border-top-color: #ef8c00; }
+.audit-card.info   { border-top-color: #1565c0; }
+.audit-card .n { display: block; font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.audit-card .t { display: block; color: #555; font-size: .82rem; }
+.audit-card.severe .n { color: #c62828; }
+.audit-card.warn .n   { color: #ef8c00; }
+.audit-card.info .n   { color: #1565c0; }
+
+.audit-group { margin: 0 0 26px; }
+.audit-group h3 {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  margin: 0 0 4px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid #e0e0e0;
+}
+.audit-group h3 .mark {
+  padding: 1px 8px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: .75rem;
+}
+.audit-group.severe h3 .mark { background: #c62828; }
+.audit-group.warn h3 .mark   { background: #ef8c00; }
+.audit-group.info h3 .mark   { background: #1565c0; }
+.audit-group .lead { margin: 0 0 10px; color: #555; font-size: .88rem; line-height: 1.6; }
+.audit-ok {
+  padding: 18px;
+  border: 1px solid #c8e6c9;
+  border-radius: 6px;
+  background: #edf7ee;
+  color: #2e7d32;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media print {
+  .modal-back { display: none !important; }
+  .audit-card { break-inside: avoid; }
+  .audit-group { break-inside: avoid; }
+}

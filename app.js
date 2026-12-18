@@ -114,6 +114,7 @@ $$('.tab').forEach(btn => {
     $$('main .panel').forEach(p => { p.hidden = (p.id !== 'tab-' + btn.dataset.tab); });
     if (btn.dataset.tab === 'list') renderList();
     if (btn.dataset.tab === 'sum') renderSum();
+    if (btn.dataset.tab === 'check') renderAudit();
     if (btn.dataset.tab === 'staff') renderStaff();
     window.scrollTo(0, 0);
   });
@@ -220,7 +221,7 @@ $('#fStart').addEventListener('input', updateCalc);
 $('#fEnd').addEventListener('input', updateCalc);
 $('#fTask2').addEventListener('change', updateCalc);
 
-$('#entryForm').addEventListener('submit', ev => {
+$('#entryForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const staffId = $('#fStaff').value;
   const date = $('#fDate').value;
@@ -237,10 +238,20 @@ $('#entryForm').addEventListener('submit', ev => {
   }
   const min = diffMin(start, end);
   if (min === null) { msg('#formMsg', '開始時刻と終了時刻を入れてください。', false); return; }
-  if (min > 12 * 60) { if (!confirm(`超過時間が ${fmtHM(min)} になります。このまま登録しますか？`)) return; }
   if (!task) { msg('#formMsg', '業務内容を選んでください。', false); return; }
   if (task2 && task2 === task) {
     msg('#formMsg', '2つめの業務内容は、1つめと違うものを選んでください。', false); return;
+  }
+
+  /* --- 保存前チェック：登録でも修正でも必ず通す --- */
+  const draft = { id: editingId, staffId, date, start, end, min, task, task2, note };
+  const issues = issuesFor(draft);
+  if (issues.length) {
+    const ok = await showIssueDialog(issues, editingId ? 'このまま修正する' : 'このまま登録する');
+    if (!ok) {
+      msg('#formMsg', '登録をやめました。内容を直すか、先に「入力チェック」タブで重なっている記録をご確認ください。', false);
+      return;
+    }
   }
 
   if (editingId) {
@@ -250,8 +261,6 @@ $('#entryForm').addEventListener('submit', ev => {
     endEdit();
     msg('#formMsg', '修正しました。', true);
   } else {
-    const dup = db.entries.find(e => e.staffId === staffId && e.date === date && e.start === start && e.end === end);
-    if (dup && !confirm('同じ職員・同じ日・同じ時刻の記録がすでにあります。重ねて登録しますか？')) return;
     db.entries.push({ id: uid(), staffId, date, start, end, min, task, task2, note, at: Date.now() });
     save();
     $('#fStart').value = ''; $('#fEnd').value = ''; $('#fNote').value = '';
@@ -259,6 +268,8 @@ $('#entryForm').addEventListener('submit', ev => {
     msg('#formMsg', `${staffName(staffId)} さん／${date}　${fmtHM(min)} を登録しました。`, true);
   }
   renderRecent();
+  refreshAuditBadge();
+  if (!$('#tab-check').hidden) renderAudit();
 });
 
 function startEdit(id) {
@@ -303,6 +314,234 @@ function renderRecent() {
       </span>
     </div>`).join('');
 }
+
+/* ============================================================
+   入力チェック（警告）
+   ------------------------------------------------------------
+   記録のおかしいところを見つけて知らせる。
+   ・severe（赤）＝二重計上になるので必ず直す
+   ・warn  （橙）＝集計に使えないので埋めてほしい
+   ・info  （青）＝入力ミスではなく、運用ルールを決める話
+   ============================================================ */
+const AUDIT_DEFS = [
+  { key: 'dup',     level: 'severe', mark: '要修正', title: '完全に同じ内容の記録',
+    lead: '職員・日付・時刻・業務内容・備考がすべて同じ記録が2件以上あります。そのままだと時間が二重に計上されます。どちらか1件を削除してください。' },
+  { key: 'overlap', level: 'severe', mark: '要修正', title: '時間が重なっている記録',
+    lead: '同じ職員・同じ日で、勤務時刻が重なっている記録です。直す前の記録が残っている可能性があります。本人に確認して、正しい方だけ残してください。' },
+  { key: 'note',    level: 'warn',   mark: '要入力', title: '「その他」なのに備考が空欄',
+    lead: '業務内容が「その他」のときは、何をしたかを備考に書かないと、集計しても改善につなげられません。本人に聞いて追記してください。' },
+  { key: 'unit',    level: 'info',   mark: '参考',   title: '15分単位になっていない記録',
+    lead: '入力ミスではありません。20分・35分・40分などの端数があります。丸めかた（例：15分単位にそろえる）を決めて全員で統一すると、集計も給与計算もそろいます。' },
+  { key: 'early',   level: 'info',   mark: '参考',   title: '17:00より前から計上している記録',
+    lead: '早番など終業が16:30の勤務であれば正常です。シフト表と見くらべて、「どの勤務形態の人が何時から超過になるのか」を決めておくと、入力で迷わなくなります。' },
+  { key: 'long',    level: 'info',   mark: '参考',   title: '1件で4時間を超える記録',
+    lead: '行事など、まとまった時間になるものは異常ではありません。実績として正しいかどうかだけ確認してください。' }
+];
+const AUDIT_ACTION = ['dup', 'overlap', 'note'];   // バッジに数える区分
+
+const spanOf = e => [toMin(e.start), toMin(e.start) + e.min];
+function overlapMin(a, b) {
+  const [a1, a2] = spanOf(a), [b1, b2] = spanOf(b);
+  return Math.min(a2, b2) - Math.max(a1, b1);
+}
+const sameContent = (a, b) =>
+  a.staffId === b.staffId && a.date === b.date && a.start === b.start && a.end === b.end &&
+  a.task === b.task && (a.task2 || '') === (b.task2 || '') && (a.note || '').trim() === (b.note || '').trim();
+const hasOther = e => e.task === 'その他' || e.task2 === 'その他';
+const needsNote = e => hasOther(e) && !(e.note || '').trim();
+
+/* --- 1件分の問題を調べる（保存前チェックにも使う） --- */
+function issuesFor(entry, pool) {
+  const others = (pool || db.entries).filter(x => x.id !== entry.id && x.staffId === entry.staffId && x.date === entry.date);
+  const out = [];
+
+  const same = others.find(x => sameContent(x, entry));
+  if (same) {
+    out.push({ level: 'severe', title: '完全に同じ内容の記録がすでにあります',
+      text: `${entry.date}（${dow(entry.date)}）${staffName(entry.staffId)} さん　${entry.start}–${entry.end}　${taskText(entry)}`,
+      hint: 'このまま登録すると、同じ時間が2回集計されます。', ref: same.id });
+  } else {
+    const dupTime = others.find(x => x.start === entry.start && x.end === entry.end);
+    if (dupTime) {
+      out.push({ level: 'severe', title: '同じ日・同じ時刻の記録がすでにあります',
+        text: `すでにある記録：${dupTime.start}–${dupTime.end}　${taskText(dupTime)}${dupTime.note ? '／' + dupTime.note : ''}`,
+        hint: '業務内容が違うだけなら、1件にまとめて「業務内容（2つめ）」に入れる方法もあります。', ref: dupTime.id });
+    }
+  }
+
+  others.forEach(x => {
+    if (sameContent(x, entry)) return;
+    if (x.start === entry.start && x.end === entry.end) return;
+    const ov = overlapMin(x, entry);
+    if (ov > 0) {
+      out.push({ level: 'severe', title: `すでにある記録と ${ov} 分 重なっています`,
+        text: `すでにある記録：${x.start}–${x.end}　${taskText(x)}${x.note ? '／' + x.note : ''}`,
+        hint: '同じ時間に2つの記録があると、時間が重複して計上されます。', ref: x.id });
+    }
+  });
+
+  if (needsNote(entry)) {
+    out.push({ level: 'warn', title: '業務内容が「その他」ですが、備考が空欄です',
+      text: '何をしたかを備考に書いてください。',
+      hint: '例：「3階の整理」「利用者対応」「実績業務」など。あとで集計するときに必要になります。' });
+  }
+
+  if (entry.min > 12 * 60) {
+    out.push({ level: 'warn', title: `超過時間が ${fmtHM(entry.min)} と長めです`,
+      text: '時刻の入れまちがいがないか、もう一度ご確認ください。', hint: '' });
+  } else if (toMin(entry.end) <= toMin(entry.start)) {
+    out.push({ level: 'warn', title: '終了時刻が開始時刻より前になっています',
+      text: `日をまたいだ勤務として ${fmtHM(entry.min)} で計算します。`,
+      hint: '日をまたいでいないなら、時刻を直してください。' });
+  }
+
+  /* 同じ文面が並ばないようにまとめる */
+  const seen = new Set();
+  return out.filter(i => {
+    const k = i.level + '\u0001' + i.title + '\u0001' + i.text;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+}
+
+/* --- 全件を分類する（チェックタブ用） --- */
+function auditAll() {
+  const res = {};
+  AUDIT_DEFS.forEach(d => res[d.key] = []);
+  const rows = db.entries.slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+
+  const bucket = new Map();
+  rows.forEach(e => {
+    const k = [e.staffId, e.date, e.start, e.end, e.task, e.task2 || '', (e.note || '').trim()].join('\u0001');
+    (bucket.get(k) || bucket.set(k, []).get(k)).push(e);
+  });
+  bucket.forEach(list => {
+    if (list.length > 1) list.slice(1).forEach(e =>
+      res.dup.push({ e, detail: `同じ内容の記録が ${list.length} 件あります（${list.length - 1} 件が余分）` }));
+  });
+  const dupIds = new Set(res.dup.map(x => x.e.id));
+
+  const byDay = new Map();
+  rows.forEach(e => {
+    const k = e.staffId + '\u0001' + e.date;
+    (byDay.get(k) || byDay.set(k, []).get(k)).push(e);
+  });
+  byDay.forEach(list => {
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        if (dupIds.has(b.id)) continue;
+        const ov = overlapMin(a, b);
+        if (ov > 0) res.overlap.push({ e: b, detail: `${a.start}–${a.end}（${taskText(a)}）と ${ov} 分 重なっています` });
+      }
+    }
+  });
+
+  rows.forEach(e => {
+    if (needsNote(e)) res.note.push({ e, detail: '業務内容が「その他」なのに備考が空欄です' });
+    if (e.min % 15 !== 0) res.unit.push({ e, detail: `${e.min} 分（15分で割り切れません）` });
+    const sm = toMin(e.start);
+    if (sm !== null && sm >= 16 * 60 && sm < 17 * 60) res.early.push({ e, detail: `${e.start} から計上しています` });
+    if (e.min > 4 * 60) res.long.push({ e, detail: `${fmtHM(e.min)}（${fmtDec(e.min)}h）` });
+  });
+
+  return res;
+}
+function auditActionCount() {
+  const a = auditAll();
+  return AUDIT_ACTION.reduce((t, k) => t + a[k].length, 0);
+}
+function refreshAuditBadge() {
+  const n = auditActionCount();
+  const el = $('#auditBadge');
+  el.textContent = n;
+  el.hidden = (n === 0);
+}
+
+/* --- 保存前の警告ダイアログ --- */
+let issueResolve = null;
+function showIssueDialog(issues, goLabel) {
+  $('#issueList').innerHTML = issues.map(i => `<div class="issue ${i.level}">
+      <b>${esc(i.title)}</b>
+      ${i.text ? esc(i.text) : ''}
+      ${i.hint ? `<span class="hint">${esc(i.hint)}</span>` : ''}
+    </div>`).join('');
+  $('#issueGo').textContent = goLabel;
+  $('#issueModal').hidden = false;
+  $('#issueCancel').focus();
+  return new Promise(resolve => { issueResolve = resolve; });
+}
+function closeIssueDialog(ok) {
+  $('#issueModal').hidden = true;
+  const r = issueResolve; issueResolve = null;
+  if (r) r(ok);
+}
+$('#issueCancel').addEventListener('click', () => closeIssueDialog(false));
+$('#issueGo').addEventListener('click', () => closeIssueDialog(true));
+$('#issueModal').addEventListener('click', ev => { if (ev.target === $('#issueModal')) closeIssueDialog(false); });
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && !$('#issueModal').hidden) closeIssueDialog(false);
+});
+
+/* --- チェックタブの表示 --- */
+function renderAudit() {
+  const a = auditAll();
+  const act = AUDIT_ACTION.reduce((t, k) => t + a[k].length, 0);
+  const total = AUDIT_DEFS.reduce((t, d) => t + a[d.key].length, 0);
+
+  $('#auditSummary').innerHTML = AUDIT_DEFS.map(d =>
+    `<div class="audit-card ${d.level}"><span class="n">${a[d.key].length}</span><span class="t">${esc(d.title)}</span></div>`
+  ).join('');
+
+  if (!db.entries.length) {
+    $('#auditBody').innerHTML = `<p class="empty">まだ記録がありません。</p>`;
+    return;
+  }
+  let html = act === 0
+    ? `<p class="audit-ok">直すべき記録はありません。重複・時間の重なり・備考の空欄は 0 件です。</p>`
+    : `<p class="result-line">要対応 <b>${act}</b> 件（重複・時間の重なり・備考の空欄）／ 確認したい記録 合計 <b>${total}</b> 件</p>`;
+
+  AUDIT_DEFS.forEach(d => {
+    const list = a[d.key];
+    if (!list.length) return;
+    html += `<div class="audit-group ${d.level}">
+      <h3><span class="mark">${d.mark}</span>${esc(d.title)}（${list.length}件）</h3>
+      <p class="lead">${esc(d.lead)}</p>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>日付</th><th>曜</th><th>氏名</th><th>開始</th><th>終了</th>
+          <th class="num">時間</th><th>業務内容</th><th>備考</th><th>確認してほしいこと</th><th class="no-print">操作</th></tr></thead>
+        <tbody>${list.map(({ e, detail }) => `<tr>
+          <td>${esc(e.date)}</td><td>${dow(e.date)}</td>
+          <td>${esc(staffName(e.staffId))}</td>
+          <td>${esc(e.start)}</td><td>${esc(e.end)}</td>
+          <td class="num">${fmtDec(e.min)}</td>
+          <td class="wrap">${esc(taskText(e))}</td>
+          <td class="wrap">${esc(e.note || '')}</td>
+          <td class="wrap">${esc(detail)}</td>
+          <td class="no-print">
+            <button type="button" class="btn-mini" data-edit="${e.id}">直す</button>
+            <button type="button" class="btn-mini del" data-del="${e.id}">削除</button>
+          </td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+  });
+  $('#auditBody').innerHTML = html;
+}
+
+$('#btnPrintCheck').addEventListener('click', () => window.print());
+$('#btnCsvCheck').addEventListener('click', () => {
+  const a = auditAll();
+  const lines = [['区分', '優先度', '日付', '曜日', '氏名', '職種', '開始時刻', '終了時刻',
+    '超過時間(時間)', '業務内容1', '業務内容2', '備考', '確認してほしいこと'].map(q).join(',')];
+  let n = 0;
+  AUDIT_DEFS.forEach(d => a[d.key].forEach(({ e, detail }) => {
+    n++;
+    lines.push([d.title, d.mark, e.date, dow(e.date), staffName(e.staffId), staffRole(e.staffId),
+      e.start, e.end, fmtDec(e.min), e.task, e.task2 || '', e.note || '', detail].map(q).join(','));
+  }));
+  if (!n) { alert('書き出すものがありません。確認が必要な記録は 0 件です。'); return; }
+  downloadText(`超過勤務_入力チェック_うわじま_${stamp()}.csv`, lines.join('\r\n'));
+});
 
 /* ============================================================
    一覧
@@ -360,6 +599,8 @@ document.addEventListener('click', ev => {
     db.entries = db.entries.filter(x => x.id !== e.id);
     if (editingId === e.id) endEdit();
     save(); renderRecent(); renderList(); renderStaff();
+    refreshAuditBadge();
+    if (!$('#tab-check').hidden) renderAudit();
   }
 });
 
@@ -560,7 +801,9 @@ $('#fileRestore').addEventListener('change', ev => {
    ============================================================ */
 function renderAll() {
   renderStaffSelects(); renderRecent(); renderList(); renderStaff();
+  refreshAuditBadge();
   if (!$('#tab-sum').hidden) renderSum();
+  if (!$('#tab-check').hidden) renderAudit();
 }
 
 function init() {

@@ -26,6 +26,7 @@
   <button type="button" class="tab is-active" data-tab="input">入力</button>
   <button type="button" class="tab" data-tab="list">一覧</button>
   <button type="button" class="tab" data-tab="sum">集計</button>
+  <button type="button" class="tab" data-tab="check">入力チェック<span class="tab-badge" id="auditBadge" hidden>0</span></button>
   <button type="button" class="tab" data-tab="staff">職員登録</button>
 </nav>
 
@@ -165,6 +166,20 @@
   <div class="table-wrap"><table class="data" id="sumTask"></table></div>
 </section>
 
+<!-- ===== 入力チェック ===== -->
+<section class="panel" id="tab-check" hidden>
+  <h2>入力チェック</h2>
+  <p class="note">登録済みの記録をぜんぶ見直して、確認したほうがよい記録を一覧にします。赤い項目から直してください。</p>
+
+  <div class="toolbar no-print">
+    <button type="button" class="btn-ghost" id="btnPrintCheck">印刷・PDF保存</button>
+    <button type="button" class="btn-ghost" id="btnCsvCheck">チェック結果をCSVで書き出し</button>
+  </div>
+
+  <div id="auditSummary" class="audit-summary"></div>
+  <div id="auditBody"></div>
+</section>
+
 <!-- ===== 職員登録 ===== -->
 <section class="panel" id="tab-staff" hidden>
   <h2>職員の登録</h2>
@@ -201,6 +216,18 @@
 <footer class="foot no-print">
   <p>入力内容はこの端末のブラウザ内に保存されます。別の端末やブラウザには引き継がれません。定期的に「バックアップ保存」でファイルに残してください。</p>
 </footer>
+
+<!-- ===== 保存前の警告ダイアログ ===== -->
+<div class="modal-back no-print" id="issueModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="issueTitle">
+    <h3 id="issueTitle">確認してください</h3>
+    <div id="issueList" class="issue-list"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn-ghost" id="issueCancel">やめる（入力画面に戻る）</button>
+      <button type="button" class="btn-danger" id="issueGo">このまま登録する</button>
+    </div>
+  </div>
+</div>
 
 <script src="app.js"></script>
 </body>
