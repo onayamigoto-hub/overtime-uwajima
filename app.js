@@ -221,6 +221,29 @@ $('#fStart').addEventListener('input', updateCalc);
 $('#fEnd').addEventListener('input', updateCalc);
 $('#fTask2').addEventListener('change', updateCalc);
 
+/* --- エンターキーで勝手に登録されないようにする ---
+   時刻や備考の欄でエンターを押すと、これまではその場で登録されてしまい、
+   入力した時刻が消えたように見えていた。
+   エンターは「次の欄へ移る」だけにして、登録は「この内容で登録」ボタンだけにする。 */
+$('#entryForm').addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter') return;
+  if (ev.isComposing || ev.keyCode === 229) return;   // 日本語入力の変換確定は邪魔しない
+  const t = ev.target;
+  if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return;
+  ev.preventDefault();
+  const fields = Array.from($('#entryForm').querySelectorAll('input, select'))
+    .filter(el => !el.disabled && el.type !== 'hidden' && el.offsetParent !== null);
+  const i = fields.indexOf(t);
+  if (i >= 0 && i < fields.length - 1) {
+    const next = fields[i + 1];
+    next.focus();
+    if (next.select) { try { next.select(); } catch (e) { /* time欄などは選択できない */ } }
+  } else {
+    t.blur();
+    $('#btnSave').focus();
+  }
+});
+
 $('#entryForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const staffId = $('#fStaff').value;
