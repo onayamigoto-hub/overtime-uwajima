@@ -353,8 +353,6 @@ const AUDIT_DEFS = [
     lead: '同じ職員・同じ日で、勤務時刻が重なっている記録です。直す前の記録が残っている可能性があります。本人に確認して、正しい方だけ残してください。' },
   { key: 'note',    level: 'warn',   mark: '要入力', title: '「その他」なのに備考が空欄',
     lead: '業務内容が「その他」のときは、何をしたかを備考に書かないと、集計しても改善につなげられません。本人に聞いて追記してください。' },
-  { key: 'early',   level: 'info',   mark: '参考',   title: '17:00より前から計上している記録',
-    lead: '早番など終業が16:30の勤務であれば正常です。シフト表と見くらべて、「どの勤務形態の人が何時から超過になるのか」を決めておくと、入力で迷わなくなります。' },
   { key: 'long',    level: 'info',   mark: '参考',   title: '1件で4時間を超える記録',
     lead: '行事など、まとまった時間になるものは異常ではありません。実績として正しいかどうかだけ確認してください。' }
 ];
@@ -460,8 +458,6 @@ function auditAll() {
 
   rows.forEach(e => {
     if (needsNote(e)) res.note.push({ e, detail: '業務内容が「その他」なのに備考が空欄です' });
-    const sm = toMin(e.start);
-    if (sm !== null && sm >= 16 * 60 && sm < 17 * 60) res.early.push({ e, detail: `${e.start} から計上しています` });
     if (e.min > 4 * 60) res.long.push({ e, detail: `${fmtHM(e.min)}（${fmtDec(e.min)}h）` });
   });
 
